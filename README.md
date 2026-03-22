@@ -1,11 +1,11 @@
 # Wake Word Training Toolkit
 
-Train custom wake word detection models using text-to-speech generated audio. This toolkit supports generating training data from multiple TTS providers (OpenAI, ElevenLabs) and training models compatible with [OpenWakeWord](https://github.com/dscripka/openWakeWord).
+Train custom wake word detection models using text-to-speech generated audio. This toolkit supports generating training data from multiple TTS providers (OpenAI, ElevenLabs, Microsoft) and training models compatible with [OpenWakeWord](https://github.com/dscripka/openWakeWord).
 
 ## Features
 
 - **Simple GUI**: Easy-to-use desktop application for the complete workflow
-- **Multi-provider TTS support**: Generate diverse training samples using OpenAI and ElevenLabs APIs
+- **Multi-provider TTS support**: Generate diverse training samples using OpenAI, ElevenLabs, and Microsoft Speech APIs
 - **Negative sample generation**: Automatically create confusable words and common phrases to reduce false positives
 - **Advanced data augmentation**: Noise, reverb, speed, pitch, and volume variations
 - **High accuracy training**: Bidirectional GRU with focal loss achieves 98%+ accuracy

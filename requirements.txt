@@ -12,6 +12,7 @@ pydub>=0.25.0
 # TTS APIs (optional - only needed for audio generation)
 openai>=1.0.0
 elevenlabs>=1.0.0
+azure-cognitiveservices-speech
 
 # Note: pydub requires ffmpeg for MP3 conversion
 # Install ffmpeg:
