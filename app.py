@@ -97,6 +97,28 @@ class WakeWordTrainerApp:
         )
         row += 1
 
+        ttk.Label(main_frame, text="MS Speech API Key:").grid(row=row, column=0, sticky="w", pady=5)
+        self.ms_speech_key_var = tk.StringVar(value=self.config.get("ms_speech_api_key", ""))
+        self.ms_speech_key_entry = ttk.Entry(main_frame, textvariable=self.ms_speech_key_var, width=40, show="*")
+        self.ms_speech_key_entry.grid(row=row, column=1, sticky="ew", pady=5, padx=(5, 0))
+        self.show_ms_speech_key_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(main_frame, text="Show", variable=self.show_ms_speech_key_var,
+                       command=lambda: self.toggle_show(self.ms_speech_key_entry, self.show_ms_speech_key_var)).grid(
+            row=row, column=2, padx=5
+        )
+        row += 1
+
+        ttk.Label(main_frame, text="MS Speech API Region:").grid(row=row, column=0, sticky="w", pady=5)
+        self.ms_speech_region_var = tk.StringVar(value=self.config.get("ms_speech_api_region", ""))
+        self.ms_speech_region_entry = ttk.Entry(main_frame, textvariable=self.ms_speech_region_var, width=40, show="*")
+        self.ms_speech_region_entry.grid(row=row, column=1, sticky="ew", pady=5, padx=(5, 0))
+        self.show_ms_speech_region_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(main_frame, text="Show", variable=self.show_ms_speech_region_var,
+                       command=lambda: self.toggle_show(self.ms_speech_region_entry, self.show_ms_speech_region_var)).grid(
+            row=row, column=2, padx=5
+        )
+        row += 1
+
         # Separator
         ttk.Separator(main_frame, orient="horizontal").grid(
             row=row, column=0, columnspan=3, sticky="ew", pady=15
@@ -144,6 +166,27 @@ class WakeWordTrainerApp:
         )
         ttk.Label(main_frame, text="(uses random voices from library)", foreground="gray").grid(
             row=row, column=2, sticky="w", padx=5
+        )
+        row += 1
+
+        # Microsoft Speech options
+        self.use_ms_speech_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(main_frame, text="Use Microsoft TTS", variable=self.use_ms_speech_var).grid(
+            row=row, column=0, columnspan=2, sticky="w", pady=2
+        )
+        row += 1
+
+        ttk.Label(main_frame, text="  Voices:").grid(row=row, column=0, sticky="w")
+        self.ms_speech_voices_var = tk.StringVar(value="en-US-TonyNeural, en-US-GuyNeural, en-US-EmmaNeural, en-US-JasonNeural, en-US-CoraNeural, en-US-DavisNeural")
+        ttk.Entry(main_frame, textvariable=self.ms_speech_voices_var, width=40).grid(
+            row=row, column=1, sticky="ew", padx=(5, 0)
+        )
+        row += 1
+
+        ttk.Label(main_frame, text="  Speed variations:").grid(row=row, column=0, sticky="w")
+        self.ms_speech_speeds_var = tk.StringVar(value="0.7, 0.8, 0.9, 1.0, 1.1")
+        ttk.Entry(main_frame, textvariable=self.ms_speech_speeds_var, width=40).grid(
+            row=row, column=1, sticky="ew", padx=(5, 0)
         )
         row += 1
 
@@ -320,6 +363,8 @@ class WakeWordTrainerApp:
             "model_name": self.model_name_var.get(),
             "openai_api_key": self.openai_key_var.get(),
             "elevenlabs_api_key": self.elevenlabs_key_var.get(),
+            "ms_speech_api_key": self.ms_speech_key_var.get(),
+            "ms_speech_api_region": self.ms_speech_region_var.get(),
         }
         with open(CONFIG_FILE, "w") as f:
             json.dump(config, f, indent=2)
@@ -367,6 +412,7 @@ class WakeWordTrainerApp:
 
         use_openai = self.use_openai_var.get()
         use_elevenlabs = self.use_elevenlabs_var.get()
+        use_ms_speech = self.use_ms_speech_var.get()
 
         if use_openai and not self.openai_key_var.get().strip():
             messagebox.showerror("Error", "Please enter OpenAI API key")
@@ -376,7 +422,15 @@ class WakeWordTrainerApp:
             messagebox.showerror("Error", "Please enter ElevenLabs API key")
             return
 
-        if not use_openai and not use_elevenlabs:
+        if use_ms_speech and not self.ms_speech_key_var.get().strip():
+            messagebox.showerror("Error", "Please enter Microsoft Speech API key")
+            return
+
+        if use_ms_speech and not self.ms_speech_region_var.get().strip():
+            messagebox.showerror("Error", "Please enter Microsoft Speech API region")
+            return
+
+        if not use_openai and not use_elevenlabs and not use_ms_speech:
             messagebox.showerror("Error", "Please select at least one TTS provider")
             return
 
@@ -388,6 +442,48 @@ class WakeWordTrainerApp:
         thread = threading.Thread(target=self._generate_audio_thread)
         thread.daemon = True
         thread.start()
+
+    def _ms_speech_generator(self, text, voice, speed, filepath):
+        try:
+            import soundfile as sf
+            import azure.cognitiveservices.speech as msSpeech
+            import numpy as np
+
+            ssml = (f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
+                        f'<voice name="{voice}">'
+                            f'<mstts:express-as style="chat">'
+                                f'<prosody rate="{speed}">'
+                                    f'{text}'
+                                f'</prosody>'
+                            f'</mstts:express-as>'
+                        f'</voice>'
+                    f'</speak>')
+
+            sample_rate = 44100  
+            speech_config = msSpeech.SpeechConfig(subscription=self.ms_speech_key_var.get().strip(),
+                                                    region=self.ms_speech_region_var.get().strip())
+            speech_config.set_speech_synthesis_output_format(msSpeech.SpeechSynthesisOutputFormat.Raw44100Hz16BitMonoPcm)
+            speech_config.speech_synthesis_voice_name = voice
+
+            speech_synthesizer = msSpeech.SpeechSynthesizer(speech_config=speech_config)
+
+            result = speech_synthesizer.speak_ssml_async(ssml).get()
+
+            if result.reason == msSpeech.ResultReason.SynthesizingAudioCompleted:
+                audio_data = result.audio_data
+                audio_data = np.frombuffer(result.audio_data, dtype=np.int16)
+                sf.write(filepath, audio_data, sample_rate)
+            elif result.reason == msSpeech.ResultReason.Canceled:
+                cancellation_details = result.cancellation_details
+                error_msg = cancellation_details.error_details if cancellation_details.reason == msSpeech.CancellationReason.Error else None
+                self.log(f'MS Speech TTS canceled: {cancellation_details.reason}, error: {error_msg}')
+                return False
+
+        except Exception as e:
+            self.log(f"  Error: {e}")
+            return False
+
+        return True
 
     def _generate_audio_thread(self):
         try:
@@ -481,6 +577,27 @@ class WakeWordTrainerApp:
                     self.log("Error: elevenlabs package not installed. Run: pip install elevenlabs")
                 except Exception as e:
                     self.log(f"ElevenLabs error: {e}")
+
+            # Generate Microsoft Speech TTS
+            if self.use_ms_speech_var.get():
+                self.log("\n=== Generating Microsoft Speech TTS ===")
+
+                voices = [v.strip() for v in self.ms_speech_voices_var.get().split(",")]
+                speeds = [float(s.strip()) for s in self.ms_speech_speeds_var.get().split(",")]
+
+                for voice in voices:
+                    for speed in speeds:
+                        filename = f"ms_speech_{voice}_{speed:.2f}.mp3"
+                        filepath = positive_dir / filename
+
+                        if os.path.exists(filepath):
+                            self.log("\nSkipping existing file")
+                            continue
+
+                        if self._ms_speech_generator(wake_word, voice, speed, filepath):
+                            total_files += 1
+
+                self.log(f"Microsoft TTS: Generated {total_files} files")
 
             # Convert MP3 to WAV
             self.log("\n=== Converting to WAV ===")
@@ -604,7 +721,8 @@ class WakeWordTrainerApp:
             return
 
         openai_key = self.openai_key_var.get().strip()
-        if not openai_key and (self.gen_confusables_var.get() or self.gen_common_var.get()):
+        ms_speech_key = self.ms_speech_key_var.get().strip()
+        if (not openai_key and not ms_speech_key) and (self.gen_confusables_var.get() or self.gen_common_var.get()):
             messagebox.showerror("Error", "OpenAI API key required for TTS generation")
             return
 
@@ -640,36 +758,56 @@ class WakeWordTrainerApp:
                 confusables = generate_confusable_words(wake_word)
                 self.log(f"Found {len(confusables)} confusable words/phrases")
 
-                try:
-                    from openai import OpenAI
-                    client = OpenAI(api_key=openai_key)
+                confusable_dir = DATA_DIR / "confusable"
+                confusable_dir.mkdir(parents=True, exist_ok=True)
 
-                    confusable_dir = DATA_DIR / "confusable"
-                    confusable_dir.mkdir(parents=True, exist_ok=True)
+                if self.use_openai_var.get():
+                    try:
+                        from openai import OpenAI
+                        client = OpenAI(api_key=openai_key)
 
-                    voices = ["alloy", "echo", "fable", "nova", "onyx", "shimmer"]
+                        voices = ["alloy", "echo", "fable", "nova", "onyx", "shimmer"]
+                        for i, text in enumerate(confusables[:30]):  # Limit to 30
+                            voice = voices[i % len(voices)]
+                            self.log(f"  Generating: '{text}' ({voice})")
+
+                            try:
+                                response = client.audio.speech.create(
+                                    model="tts-1-hd",
+                                    voice=voice,
+                                    input=text,
+                                    speed=1.0
+                                )
+                                safe_name = "".join(c if c.isalnum() else "_" for c in text)[:30]
+                                filepath = confusable_dir / f"confusable_{safe_name}_{voice}.mp3"
+                                response.stream_to_file(str(filepath))
+                                total_generated += 1
+                            except Exception as e:
+                                self.log(f"    Error: {e}")
+
+                        self.log(f"Generated {total_generated} confusable samples")
+
+                    except ImportError:
+                        self.log("Error: openai package not installed")
+
+                if self.use_ms_speech_var.get():
+                    voices = [v.strip() for v in self.ms_speech_voices_var.get().split(",")]
+
                     for i, text in enumerate(confusables[:30]):  # Limit to 30
-                        voice = voices[i % len(voices)]
-                        self.log(f"  Generating: '{text}' ({voice})")
+                        for voice in voices:
+                            self.log(f"  Generating: '{text}' ({voice})")
 
-                        try:
-                            response = client.audio.speech.create(
-                                model="tts-1-hd",
-                                voice=voice,
-                                input=text,
-                                speed=1.0
-                            )
                             safe_name = "".join(c if c.isalnum() else "_" for c in text)[:30]
                             filepath = confusable_dir / f"confusable_{safe_name}_{voice}.mp3"
-                            response.stream_to_file(str(filepath))
-                            total_generated += 1
-                        except Exception as e:
-                            self.log(f"    Error: {e}")
+
+                            if os.path.exists(filepath):
+                                self.log("\nSkipping existing file")
+                                continue
+
+                            if self._ms_speech_generator(text, voice, 1.0, filepath):
+                                total_generated += 1
 
                     self.log(f"Generated {total_generated} confusable samples")
-
-                except ImportError:
-                    self.log("Error: openai package not installed")
 
             # Generate common phrase samples
             if self.gen_common_var.get():
@@ -677,38 +815,59 @@ class WakeWordTrainerApp:
                 phrases = get_common_phrases()
                 self.log(f"Generating {len(phrases)} common phrases")
 
-                try:
-                    from openai import OpenAI
-                    client = OpenAI(api_key=openai_key)
+                negative_dir = DATA_DIR / "negative"
+                negative_dir.mkdir(parents=True, exist_ok=True)
 
-                    negative_dir = DATA_DIR / "negative"
-                    negative_dir.mkdir(parents=True, exist_ok=True)
+                neg_count = 0
 
-                    voices = ["alloy", "echo", "fable", "nova", "onyx", "shimmer"]
-                    neg_count = 0
+                if self.use_openai_var.get():
+                    try:
+                        from openai import OpenAI
+                        client = OpenAI(api_key=openai_key)
+
+                        voices = ["alloy", "echo", "fable", "nova", "onyx", "shimmer"]
+                        neg_count = 0
+                        for i, text in enumerate(phrases):
+                            voice = voices[i % len(voices)]
+                            self.log(f"  Generating: '{text}' ({voice})")
+
+                            try:
+                                response = client.audio.speech.create(
+                                    model="tts-1-hd",
+                                    voice=voice,
+                                    input=text,
+                                    speed=1.0
+                                )
+                                safe_name = "".join(c if c.isalnum() else "_" for c in text)[:30]
+                                filepath = negative_dir / f"negative_{safe_name}_{voice}.mp3"
+                                response.stream_to_file(str(filepath))
+                                neg_count += 1
+                                total_generated += 1
+                            except Exception as e:
+                                self.log(f"    Error: {e}")
+
+                        self.log(f"Generated {neg_count} common phrase samples")
+
+                    except ImportError:
+                        self.log("Error: openai package not installed")
+
+                if self.use_ms_speech_var.get():
+                    voices = [v.strip() for v in self.ms_speech_voices_var.get().split(",")]
+
                     for i, text in enumerate(phrases):
-                        voice = voices[i % len(voices)]
-                        self.log(f"  Generating: '{text}' ({voice})")
+                        for voice in voices:
+                            self.log(f"  Generating: '{text}' ({voice})")
 
-                        try:
-                            response = client.audio.speech.create(
-                                model="tts-1-hd",
-                                voice=voice,
-                                input=text,
-                                speed=1.0
-                            )
                             safe_name = "".join(c if c.isalnum() else "_" for c in text)[:30]
                             filepath = negative_dir / f"negative_{safe_name}_{voice}.mp3"
-                            response.stream_to_file(str(filepath))
-                            neg_count += 1
-                            total_generated += 1
-                        except Exception as e:
-                            self.log(f"    Error: {e}")
 
-                    self.log(f"Generated {neg_count} common phrase samples")
+                            if os.path.exists(filepath):
+                                self.log("\nSkipping existing file")
+                                continue
 
-                except ImportError:
-                    self.log("Error: openai package not installed")
+                            if self._ms_speech_generator(text, voice, 1.0, filepath):
+                                neg_count += 1
+                                total_generated += 1
 
             # Generate silence samples
             if self.gen_silence_var.get():
